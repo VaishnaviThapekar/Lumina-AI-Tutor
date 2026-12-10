@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     AUTH_SECRET: Optional[str] = None
     ALGORITHM: str = "HS256"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60  # Short-lived access token
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours access token lifetime
     JWT_EXPIRATION_MINUTES: int = 1440  # 24 hours max lifetime
     
     # File upload limits

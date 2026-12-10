@@ -83,30 +83,50 @@ async def verify_oauth_token(provider: str, token: str) -> Optional[Dict[str, An
     if provider == "google":
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                res = await client.get(
-                    f"https://oauth2.googleapis.com/tokeninfo?id_token={token}"
+                # 1. Verify as Google ID token (3-part JWT) when possible
+                if token.count(".") == 2:
+                    res = await client.get(
+                        f"https://oauth2.googleapis.com/tokeninfo?id_token={token}"
+                    )
+                    if res.status_code == 200:
+                        data = res.json()
+                        email = data.get("email")
+                        email_verified = data.get("email_verified")
+                        if isinstance(email_verified, str):
+                            email_verified = email_verified.lower() == "true"
+
+                        if email and email_verified:
+                            return {
+                                "email": email,
+                                "name": data.get("name") or email.split("@")[0],
+                                "sub": data.get("sub"),
+                                "provider": "google"
+                            }
+                        logger.warning("Google id_token email is missing or not verified")
+                    else:
+                        logger.warning(f"Google tokeninfo returned status {res.status_code}")
+
+                # 2. Fallback: verify as Google OAuth access_token via userinfo endpoint
+                userinfo_res = await client.get(
+                    "https://www.googleapis.com/oauth2/v3/userinfo",
+                    headers={"Authorization": f"Bearer {token}"}
                 )
-                if res.status_code != 200:
-                    logger.warning(f"Google tokeninfo returned status {res.status_code}")
-                    return None
-                data = res.json()
+                if userinfo_res.status_code == 200:
+                    data = userinfo_res.json()
+                    email = data.get("email")
+                    email_verified = data.get("email_verified", True)
+                    if isinstance(email_verified, str):
+                        email_verified = email_verified.lower() == "true"
+                    if email and email_verified:
+                        return {
+                            "email": email,
+                            "name": data.get("name") or email.split("@")[0],
+                            "sub": data.get("sub"),
+                            "provider": "google"
+                        }
 
-                # Verify email and verification status
-                email = data.get("email")
-                email_verified = data.get("email_verified")
-                if isinstance(email_verified, str):
-                    email_verified = email_verified.lower() == "true"
-
-                if not email or not email_verified:
-                    logger.warning("Google token email is missing or not verified")
-                    return None
-
-                return {
-                    "email": email,
-                    "name": data.get("name") or email.split("@")[0],
-                    "sub": data.get("sub"),
-                    "provider": "google"
-                }
+                logger.warning("Google OAuth token verification failed for both id_token and access_token")
+                return None
         except Exception as e:
             logger.error(f"Google OAuth verification error: {str(e)}")
             return None

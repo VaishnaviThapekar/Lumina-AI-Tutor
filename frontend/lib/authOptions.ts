@@ -41,6 +41,8 @@ export const authOptions: AuthOptions = {
       if (account) {
         token.provider = account.provider;
         token.providerToken = account.id_token || account.access_token || '';
+        token.refreshToken = account.refresh_token;
+        token.expiresAt = account.expires_at;
       }
       if (user) {
         token.id = user.id;
@@ -48,6 +50,40 @@ export const authOptions: AuthOptions = {
         token.email = user.email;
         if ((user as any).image) {
           token.picture = (user as any).image;
+        }
+      }
+      // Refresh Google id_token/access_token if expired and refresh_token is available
+      if (
+        token.provider === 'google' &&
+        token.refreshToken &&
+        typeof token.expiresAt === 'number' &&
+        Date.now() / 1000 > token.expiresAt - 60 &&
+        process.env.GOOGLE_CLIENT_ID &&
+        process.env.GOOGLE_CLIENT_SECRET
+      ) {
+        try {
+          const res = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              client_id: process.env.GOOGLE_CLIENT_ID,
+              client_secret: process.env.GOOGLE_CLIENT_SECRET,
+              grant_type: 'refresh_token',
+              refresh_token: token.refreshToken as string,
+            }),
+          });
+          const refreshed = await res.json();
+          if (res.ok) {
+            token.providerToken = refreshed.id_token || refreshed.access_token || token.providerToken;
+            if (refreshed.expires_in) {
+              token.expiresAt = Math.floor(Date.now() / 1000) + refreshed.expires_in;
+            }
+            if (refreshed.refresh_token) {
+              token.refreshToken = refreshed.refresh_token;
+            }
+          }
+        } catch (err) {
+          console.warn('[NextAuth] Failed to refresh Google token:', err);
         }
       }
       return token;

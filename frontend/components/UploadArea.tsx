@@ -17,6 +17,7 @@ const UploadArea: React.FC<UploadAreaProps> = ({ onUploadSuccess }) => {
   const [file, setFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [errorMessage, setErrorMessage] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   const handleDragOver = (e: React.DragEvent) => {
@@ -70,8 +71,13 @@ const UploadArea: React.FC<UploadAreaProps> = ({ onUploadSuccess }) => {
         setFile(null);
         setUploadStatus('idle');
       }, 2000);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Upload error:', error);
+      setErrorMessage(
+        error?.response?.status === 401
+          ? 'Your session expired. Redirecting to login...'
+          : 'Upload failed. Please try again.'
+      );
       setUploadStatus('error');
     } finally {
       setIsUploading(false);
@@ -205,7 +211,7 @@ const UploadArea: React.FC<UploadAreaProps> = ({ onUploadSuccess }) => {
             {uploadStatus === 'error' && (
               <div className="p-4 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 rounded-xl">
                 <p className="text-rose-700 dark:text-rose-300 font-semibold text-sm">
-                  ❌ Upload failed. Operating in local demo mode.
+                  ❌ {errorMessage || 'Upload failed. Please try again.'}
                 </p>
               </div>
             )}

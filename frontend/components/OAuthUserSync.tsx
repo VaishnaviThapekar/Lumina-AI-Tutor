@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { getToken, getCurrentUser, syncOAuthSession } from '@/lib/auth';
+import { getToken, getCurrentUser, isTokenValid, syncOAuthSession } from '@/lib/auth';
 
 /**
  * When a user signs in via Google/GitHub, NextAuth creates its own session.
@@ -18,13 +18,20 @@ export default function OAuthUserSync() {
     if (syncing) return;
 
     const existingUser = getCurrentUser();
+    const token = getToken();
     const targetName = session.user.name || session.user.email.split('@')[0];
-    if (getToken() && existingUser?.email === session.user.email && existingUser?.username === targetName) {
-      return; // already have a real token for this exact account
+    if (
+      token &&
+      isTokenValid(token) &&
+      existingUser?.email?.toLowerCase() === session.user.email.toLowerCase() &&
+      existingUser?.username === targetName
+    ) {
+      return; // already have a valid, unexpired token for this exact account
     }
 
     const provider = (session as any).provider || 'google';
     const providerToken = (session as any).providerToken || (session as any).id || '';
+    if (!providerToken) return;
 
     setSyncing(true);
     syncOAuthSession(provider, providerToken, session.user.name, session.user.email).finally(() => {

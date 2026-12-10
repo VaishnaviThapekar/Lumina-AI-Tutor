@@ -35,7 +35,7 @@ import OralExamSimulator from '@/components/OralExamSimulator';
 import { Headphones, PenTool, Layers, Zap, Youtube, Compass, Flame, GraduationCap } from 'lucide-react';
 import { createSession, listDocuments, deleteDocument, getCachedDocuments, FALLBACK_DOCUMENTS } from '@/lib/api';
 import type { Session, Document, UploadResponse } from '@/lib/types';
-import { getCurrentUser, logout, syncOAuthSession } from '@/lib/auth';
+import { getCurrentUser, getToken, isTokenValid, logout, syncOAuthSession } from '@/lib/auth';
 import { useRouter } from 'next/navigation';
 
 export default function Dashboard() {
@@ -56,6 +56,7 @@ export default function Dashboard() {
     // backend to confirm an OAuth sign-in (see the polling effect below).
     const [authSyncing, setAuthSyncing] = useState(false);
     const [authSyncFailed, setAuthSyncFailed] = useState(false);
+    const [authReady, setAuthReady] = useState(false);
 
     // XP System state
     const [showXPToast, setShowXPToast] = useState(false);
@@ -128,44 +129,43 @@ export default function Dashboard() {
     useEffect(() => {
         setIsClient(true);
 
-        const user = getCurrentUser();
-        if (user) {
-            initUserSession(user);
-            if (sessionStatus !== 'authenticated') {
-                return;
-            }
-        }
-
         if (sessionStatus === 'loading') {
             return;
         }
 
+        const user = getCurrentUser();
+        const token = getToken();
+        const hasValidToken = isTokenValid(token);
+
         if (sessionStatus === 'authenticated') {
-            const currentUser = getCurrentUser();
-            if (currentUser) {
-                initUserSession(currentUser);
+            const sessionEmail = session?.user?.email?.toLowerCase() || '';
+            if (user && hasValidToken && (!sessionEmail || user.email?.toLowerCase() === sessionEmail)) {
+                initUserSession(user);
+                setAuthReady(true);
                 return;
             }
 
             setAuthSyncing(true);
             setAuthSyncFailed(false);
+            setAuthReady(false);
 
             const provider = (session as any)?.provider || 'google';
             const providerToken = (session as any)?.providerToken || (session as any)?.id || '';
             const name = session?.user?.name || session?.user?.email?.split('@')[0] || '';
             const email = session?.user?.email || '';
 
-            if (email) {
+            if (email && providerToken) {
                 syncOAuthSession(provider, providerToken, name, email)
                     .then((result) => {
-                        if (result.success && result.user) {
+                        if (result.success && result.user && isTokenValid(getToken())) {
                             initUserSession(result.user);
+                            setAuthReady(true);
                             setAuthSyncing(false);
                         } else {
-                            // Check if local token was set
                             const fallbackUser = getCurrentUser();
-                            if (fallbackUser) {
+                            if (fallbackUser && isTokenValid(getToken())) {
                                 initUserSession(fallbackUser);
+                                setAuthReady(true);
                                 setAuthSyncing(false);
                             } else {
                                 setAuthSyncing(false);
@@ -175,8 +175,9 @@ export default function Dashboard() {
                     })
                     .catch(() => {
                         const fallbackUser = getCurrentUser();
-                        if (fallbackUser) {
+                        if (fallbackUser && isTokenValid(getToken())) {
                             initUserSession(fallbackUser);
+                            setAuthReady(true);
                             setAuthSyncing(false);
                         } else {
                             setAuthSyncing(false);
@@ -190,9 +191,17 @@ export default function Dashboard() {
             return;
         }
 
-        if (!user) {
-            router.push('/login');
+        if (user && hasValidToken) {
+            initUserSession(user);
+            setAuthReady(true);
+            return;
         }
+
+        if (typeof window !== 'undefined') {
+            localStorage.removeItem('lumina_token');
+            localStorage.removeItem('lumina_user');
+        }
+        router.push('/login');
     }, [router, sessionStatus, session, initUserSession]);
 
     const [documentsLoading, setDocumentsLoading] = useState(false);
@@ -226,8 +235,9 @@ export default function Dashboard() {
     }, []);
 
     useEffect(() => {
+        if (!authReady) return;
         loadDocuments();
-    }, [loadDocuments]);
+    }, [authReady, loadDocuments]);
 
     const showXPNotification = (xp: number, message: string) => {
         setXPAmount(xp);
@@ -340,7 +350,7 @@ export default function Dashboard() {
         return null;
     }
 
-    if (authSyncing) {
+    if (authSyncing || (!authReady && !authSyncFailed)) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-100 via-purple-100 to-pink-100 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900">
                 <div className="text-center">
@@ -362,12 +372,20 @@ export default function Dashboard() {
                     <p className="text-gray-600 dark:text-gray-400 mb-6">
                         This can happen if the server was asleep. Try again — it should be awake now.
                     </p>
-                    <button
-                        onClick={handleRetrySync}
-                        className="px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white rounded-xl font-semibold transition-all shadow-lg"
-                    >
-                        Try Again
-                    </button>
+                    <div className="flex items-center justify-center gap-3">
+                        <button
+                            onClick={handleRetrySync}
+                            className="px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white rounded-xl font-semibold transition-all shadow-lg"
+                        >
+                            Try Again
+                        </button>
+                        <button
+                            onClick={handleLogout}
+                            className="px-6 py-3 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-800 dark:text-white rounded-xl font-semibold transition-all shadow"
+                        >
+                            Sign In Again
+                        </button>
+                    </div>
                 </div>
             </div>
         );

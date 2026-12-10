@@ -54,8 +54,31 @@ const storeSession = (token: string, user: User): User => {
   return enriched;
 };
 
+export const isTokenValid = (token?: string | null): boolean => {
+  const target = token !== undefined ? token : getToken();
+  if (!target || typeof target !== 'string') return false;
+  const parts = target.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const jsonStr =
+      typeof window !== 'undefined' && typeof window.atob === 'function'
+        ? window.atob(padded)
+        : Buffer.from(padded, 'base64').toString('utf8');
+    const payload = JSON.parse(jsonStr);
+    if (typeof payload.exp === 'number') {
+      // Treat as invalid if expired or expiring within 30 seconds
+      return payload.exp * 1000 > Date.now() + 30000;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const isAuthenticated = (): boolean => {
-  return getToken() !== null;
+  return isTokenValid(getToken());
 };
 
 export const logout = () => {
@@ -142,7 +165,10 @@ export const signIn = async (
 export const login = signIn;
 export const signup = signUp;
 
-// ---- Secure OAuth sync with token verification ----
+// ---- Secure OAuth sync with token verification & deduplication ----
+
+let inFlightOAuthSync: Promise<AuthResult> | null = null;
+let inFlightOAuthKey = '';
 
 export const syncOAuthSession = async (
   provider: string,
@@ -150,19 +176,77 @@ export const syncOAuthSession = async (
   name?: string | null,
   email?: string | null
 ): Promise<AuthResult> => {
+  const requestKey = `${provider}:${email || ''}:${token.slice(0, 16)}`;
+  if (inFlightOAuthSync && inFlightOAuthKey === requestKey) {
+    return inFlightOAuthSync;
+  }
+
+  const runSync = async (): Promise<AuthResult> => {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await axios.post(
+          `${API_BASE_URL}/api/auth/oauth-login`,
+          {
+            provider,
+            token,
+            name: name?.trim() || undefined,
+            email: email?.trim().toLowerCase() || undefined,
+          },
+          { timeout: 60000 }
+        );
+        const { access_token, user } = response.data;
+        const enriched = storeSession(access_token, user);
+        return { success: true, user: enriched };
+      } catch (err: any) {
+        const status = err?.response?.status;
+        const isTransient =
+          !err?.response ||
+          err?.code === 'ECONNABORTED' ||
+          [502, 503, 504].includes(status);
+
+        if (isTransient && attempt < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          continue;
+        }
+
+        const detail = err?.response?.data?.detail;
+        return {
+          success: false,
+          error: formatAuthError(detail, 'Could not complete OAuth authentication.'),
+        };
+      }
+    }
+    return { success: false, error: 'Could not complete OAuth authentication.' };
+  };
+
+  inFlightOAuthKey = requestKey;
+  inFlightOAuthSync = runSync().finally(() => {
+    inFlightOAuthSync = null;
+    inFlightOAuthKey = '';
+  });
+
+  return inFlightOAuthSync;
+};
+
+/**
+ * Attempt to silently obtain a fresh backend JWT using an active NextAuth OAuth session.
+ */
+export const refreshAuthFromNextAuth = async (): Promise<boolean> => {
+  if (typeof window === 'undefined') return false;
   try {
-    const response = await axios.post(`${API_BASE_URL}/api/auth/oauth-login`, {
-      provider,
-      token,
-      name: name?.trim() || undefined,
-      email: email?.trim().toLowerCase() || undefined,
-    });
-    const { access_token, user } = response.data;
-    const enriched = storeSession(access_token, user);
-    return { success: true, user: enriched };
-  } catch (err: any) {
-    const detail = err?.response?.data?.detail;
-    return { success: false, error: formatAuthError(detail, 'Could not complete OAuth authentication.') };
+    const res = await fetch('/api/auth/session', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const session = await res.json();
+    const email = session?.user?.email;
+    const providerToken = session?.providerToken || session?.id || '';
+    const provider = session?.provider || 'google';
+    if (!email || !providerToken) return false;
+
+    const result = await syncOAuthSession(provider, providerToken, session?.user?.name, email);
+    return result.success;
+  } catch {
+    return false;
   }
 };
 

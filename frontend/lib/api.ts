@@ -9,6 +9,7 @@ import type {
 } from './types';
 
 import { API_BASE_URL } from './config';
+import { getToken, refreshAuthFromNextAuth } from './auth';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -29,14 +30,27 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Interceptor for auto-retrying cold-start backend wakeups and 401 redirect
+// Interceptor for auto-retrying cold-start backend wakeups and 401 recovery/redirect
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error?.config;
 
-    // Handle 401 Unauthorized
+    // Handle 401 Unauthorized: attempt seamless OAuth token recovery before redirecting
     if (error?.response?.status === 401 && typeof window !== 'undefined') {
+      if (config && !config._authRetried) {
+        config._authRetried = true;
+        const recovered = await refreshAuthFromNextAuth();
+        if (recovered) {
+          const freshToken = getToken();
+          if (freshToken) {
+            config.headers = config.headers || {};
+            config.headers.Authorization = `Bearer ${freshToken}`;
+            return api(config);
+          }
+        }
+      }
+
       localStorage.removeItem('lumina_token');
       localStorage.removeItem('lumina_user');
       if (window.location.pathname !== '/login' && window.location.pathname !== '/signup') {
@@ -159,7 +173,10 @@ export const uploadDocument = async (file: File): Promise<UploadResponse> => {
     }
     
     return response.data;
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.response?.status === 401) {
+      throw err;
+    }
     console.warn('[API Fallback] uploadDocument failed or timed out. Creating resilient local document.', err);
     const newDoc: Document = {
       id: Date.now(),

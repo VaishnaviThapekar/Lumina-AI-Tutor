@@ -8,6 +8,7 @@ import { addQuizResult } from '@/lib/studyTracker';
 import { awardXPForQuiz } from '@/lib/xpTriggers';
 import { notifyLuminaDataUpdated } from '@/lib/eventBus';
 import { safeJsonParse } from '@/lib/auth';
+import { createFlashcard } from '@/lib/flashcards';
 
 interface QuizModuleProps {
   sessionId: number;
@@ -29,6 +30,7 @@ const QuizModule: React.FC<QuizModuleProps> = ({
   const [selectedAnswers, setSelectedAnswers] = useState<number[]>([]);
   const [result, setResult] = useState<QuizResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [savedFlashcards, setSavedFlashcards] = useState<Record<number, boolean>>({});
 
   // Restore active quiz state from localStorage safely on mount/document switch
   React.useEffect(() => {
@@ -37,13 +39,25 @@ const QuizModule: React.FC<QuizModuleProps> = ({
     const saved = localStorage.getItem(cacheKey);
     if (saved) {
       const parsed = safeJsonParse<any>(saved, null);
-      if (parsed) {
-        if (parsed.quiz) setQuiz(parsed.quiz);
-        if (parsed.currentQuestion !== undefined) setCurrentQuestion(parsed.currentQuestion);
-        if (parsed.selectedAnswers) setSelectedAnswers(parsed.selectedAnswers);
-        if (parsed.result) setResult(parsed.result);
+      if (parsed && parsed.quiz && Array.isArray(parsed.quiz.questions) && parsed.quiz.questions.length > 0) {
+        setQuiz(parsed.quiz);
+        const safeIdx = Math.min(Math.max(0, Number(parsed.currentQuestion) || 0), parsed.quiz.questions.length - 1);
+        setCurrentQuestion(safeIdx);
+        setSelectedAnswers(
+          Array.isArray(parsed.selectedAnswers) && parsed.selectedAnswers.length === parsed.quiz.questions.length
+            ? parsed.selectedAnswers
+            : new Array(parsed.quiz.questions.length).fill(-1)
+        );
+        setResult(parsed.result || null);
+        setSavedFlashcards({});
+        return;
       }
     }
+    setQuiz(null);
+    setCurrentQuestion(0);
+    setSelectedAnswers([]);
+    setResult(null);
+    setSavedFlashcards({});
   }, [documentId]);
 
   // Persist active quiz state safely to localStorage
@@ -64,8 +78,10 @@ const QuizModule: React.FC<QuizModuleProps> = ({
       const difficulty = competencyScore < 0.5 ? 'easy' : competencyScore < 0.8 ? 'medium' : 'hard';
       const quizData = await generateQuiz(documentId, numQuestions, difficulty);
       setQuiz(quizData);
+      setCurrentQuestion(0);
       setSelectedAnswers(new Array(quizData.questions.length).fill(-1));
       setResult(null);
+      setSavedFlashcards({});
     } catch (error) {
       console.error('Error generating quiz:', error);
       alert('Failed to generate quiz. Please try again.');
@@ -75,8 +91,9 @@ const QuizModule: React.FC<QuizModuleProps> = ({
   };
   
   const handleSelectAnswer = (answerIndex: number) => {
+    const idx = Math.min(Math.max(0, currentQuestion), Math.max(0, (quiz?.questions.length || 1) - 1));
     const newAnswers = [...selectedAnswers];
-    newAnswers[currentQuestion] = answerIndex;
+    newAnswers[idx] = answerIndex;
     setSelectedAnswers(newAnswers);
   };
   
@@ -152,7 +169,7 @@ const QuizModule: React.FC<QuizModuleProps> = ({
             <div className="flex items-center justify-center mt-8 py-4 bg-purple-50 dark:bg-purple-900/20 rounded-xl border border-purple-200 dark:border-purple-800">
               <Loader2 className="w-5 h-5 animate-spin text-purple-600 dark:text-purple-400" />
               <span className="ml-2 text-sm font-semibold text-purple-700 dark:text-purple-300">
-                Evaluating quiz results...
+                Generating adaptive quiz questions...
               </span>
             </div>
           )}
@@ -229,29 +246,28 @@ const QuizModule: React.FC<QuizModuleProps> = ({
                     {!item.is_correct && (
                       <button
                         onClick={() => {
-                          if (typeof window === 'undefined') return;
+                          if (typeof window === 'undefined' || savedFlashcards[index]) return;
                           try {
-                            const raw = localStorage.getItem('lumina_flashcards');
-                            const cards = safeJsonParse<any[]>(raw, []);
-                            const newCard = {
-                              id: Date.now(),
-                              front: `Q: ${item.question}`,
-                              back: `Answer: ${item.correct_answer}\n\nRationale: ${item.feedback}`,
-                              interval: 1,
-                              easeFactor: 2.5,
-                              repetitions: 0
-                            };
-                            cards.unshift(newCard);
-                            localStorage.setItem('lumina_flashcards', JSON.stringify(cards));
-                            alert('🧠 Flashcard saved to Smart Flashcards tab!');
+                            createFlashcard(
+                              `Q: ${item.question}`,
+                              `Answer: ${item.correct_answer}\n\nRationale: ${item.feedback}`,
+                              'medium',
+                              documentId
+                            );
+                            setSavedFlashcards(prev => ({ ...prev, [index]: true }));
                             notifyLuminaDataUpdated();
                           } catch (e) {
                             console.error('Error saving flashcard from quiz:', e);
                           }
                         }}
-                        className="mt-2.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 shadow-sm"
+                        disabled={!!savedFlashcards[index]}
+                        className={`mt-2.5 px-3 py-1.5 text-white rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 shadow-sm ${
+                          savedFlashcards[index]
+                            ? 'bg-emerald-600 cursor-default'
+                            : 'bg-purple-600 hover:bg-purple-700'
+                        }`}
                       >
-                        <span>🧠 Turn Mistake into Flashcard</span>
+                        <span>{savedFlashcards[index] ? '✅ Saved to Smart Flashcards' : '🧠 Turn Mistake into Flashcard'}</span>
                       </button>
                     )}
                   </div>
@@ -264,8 +280,14 @@ const QuizModule: React.FC<QuizModuleProps> = ({
         <div className="flex gap-3">
           <button
             onClick={() => {
+              if (typeof window !== 'undefined' && documentId) {
+                localStorage.removeItem(`lumina_quiz_state_${documentId}`);
+              }
               setQuiz(null);
               setResult(null);
+              setCurrentQuestion(0);
+              setSelectedAnswers([]);
+              setSavedFlashcards({});
             }}
             className="flex-1 py-3 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 rounded-xl font-bold text-xs transition-all"
           >
@@ -283,15 +305,19 @@ const QuizModule: React.FC<QuizModuleProps> = ({
   }
 
   // Quiz taking screen
-  const question = quiz.questions[currentQuestion];
-  const progress = ((currentQuestion + 1) / quiz.questions.length) * 100;
+  const safeIndex = Math.min(Math.max(0, currentQuestion), Math.max(0, quiz.questions.length - 1));
+  const question = quiz.questions[safeIndex];
+  if (!question) {
+    return null;
+  }
+  const progress = ((safeIndex + 1) / quiz.questions.length) * 100;
 
   return (
     <div className="space-y-6">
       {/* Quiz Progress Header */}
       <div className="bg-white/60 dark:bg-gray-800/60 backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-6 shadow-sm">
         <div className="flex justify-between items-center text-xs font-bold text-gray-500 dark:text-gray-400 mb-2">
-          <span>Question {currentQuestion + 1} of {quiz.questions.length}</span>
+          <span>Question {safeIndex + 1} of {quiz.questions.length}</span>
           <span className="text-purple-600 dark:text-purple-400">{Math.round(progress)}% Complete</span>
         </div>
         <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5 overflow-hidden">
@@ -311,7 +337,7 @@ const QuizModule: React.FC<QuizModuleProps> = ({
         {/* Options */}
         <div className="space-y-3">
           {question.options.map((option, index) => {
-            const isSelected = selectedAnswers[currentQuestion] === index;
+            const isSelected = selectedAnswers[safeIndex] === index;
             return (
               <button
                 key={index}
@@ -337,16 +363,16 @@ const QuizModule: React.FC<QuizModuleProps> = ({
         <div className="flex justify-between gap-4 pt-2 border-t border-gray-200/60 dark:border-gray-700/60">
           <button
             onClick={() => setCurrentQuestion(prev => Math.max(0, prev - 1))}
-            disabled={currentQuestion === 0}
+            disabled={safeIndex === 0}
             className="px-5 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-xs font-bold rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors"
           >
             Previous
           </button>
 
-          {currentQuestion < quiz.questions.length - 1 ? (
+          {safeIndex < quiz.questions.length - 1 ? (
             <button
-              onClick={() => setCurrentQuestion(prev => prev + 1)}
-              disabled={selectedAnswers[currentQuestion] === -1}
+              onClick={() => setCurrentQuestion(prev => Math.min(quiz.questions.length - 1, prev + 1))}
+              disabled={selectedAnswers[safeIndex] === -1}
               className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl disabled:opacity-40 transition-all shadow-md"
             >
               Next Question

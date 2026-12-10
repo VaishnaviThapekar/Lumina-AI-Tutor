@@ -365,6 +365,206 @@ export const getChatHistory = async (sessionId: number) => {
 };
 
 // Quiz API
+const FALLBACK_QUIZ_BANK = [
+  {
+    question: 'What is the primary objective of supervised machine learning?',
+    options: [
+      'To cluster unlabeled data points',
+      'To learn a mapping from input features to target labels',
+      'To compress high-dimensional vector spaces',
+      'To maximize agent rewards in an environment'
+    ],
+    correct_answer: 1,
+    explanation: 'Supervised learning algorithms are trained using labeled datasets where the target output is known.'
+  },
+  {
+    question: 'Which evaluation metric is best suited for imbalanced classification tasks?',
+    options: [
+      'Accuracy',
+      'Mean Squared Error',
+      'F1-Score / PR-AUC',
+      'R-squared'
+    ],
+    correct_answer: 2,
+    explanation: 'F1-score balances precision and recall, making it ideal when class distributions are skewed.'
+  },
+  {
+    question: 'What principle helps prevent overfitting in neural networks?',
+    options: [
+      'Regularization (e.g. Dropout, L2 penalty)',
+      'Increasing model parameters infinitely',
+      'Removing validation datasets',
+      'Using zero learning rate'
+    ],
+    correct_answer: 0,
+    explanation: 'Regularization techniques penalize complexity and prevent models from memorizing noise.'
+  },
+  {
+    question: 'What does the learning rate hyperparameter control in gradient descent?',
+    options: [
+      'The step size taken toward the local minimum of the loss function',
+      'The number of layers in the architecture',
+      'The total RAM allocated during training',
+      'The batch size of the dataset'
+    ],
+    correct_answer: 0,
+    explanation: 'The learning rate determines how fast or slow we update weights along the loss gradient.'
+  },
+  {
+    question: 'Why is gradient explosion a challenge in deep Recurrent Neural Networks (RNNs)?',
+    options: [
+      'Gradients accumulate exponentially over long time steps',
+      'RNNs cannot compute matrix multiplications',
+      'Activation functions are non-differentiable',
+      'Memory is completely cleared after each token'
+    ],
+    correct_answer: 0,
+    explanation: 'Unrolling RNNs through many temporal steps can lead to exponentially growing gradients.'
+  },
+  {
+    question: 'What characterizes a model suffering from high bias?',
+    options: [
+      'Memorizing random noise in the training data',
+      'Underfitting both the training and validation sets due to excessive simplicity',
+      'Zero training error and high test error',
+      'Overly sensitive parameter variance across folds'
+    ],
+    correct_answer: 1,
+    explanation: 'High bias happens when a model makes overly strong assumptions and underfits the data.'
+  },
+  {
+    question: 'Why should feature scalers (such as StandardScaler) be fit only on the training split?',
+    options: [
+      'To speed up inference latency at deployment',
+      'To prevent data leakage of test set distribution statistics into training',
+      'Because test sets do not contain numerical features',
+      'To double the effective size of the training set'
+    ],
+    correct_answer: 1,
+    explanation: 'Computing scaling parameters using test data leaks distribution information and invalidates evaluation.'
+  },
+  {
+    question: 'How does L1 (Lasso) regularization differ from L2 (Ridge) regularization?',
+    options: [
+      'L1 drives irrelevant feature weights to exactly zero, performing feature selection',
+      'L1 always increases model variance',
+      'L2 deletes entire training examples during backpropagation',
+      'L2 only applies to tree-based classifiers'
+    ],
+    correct_answer: 0,
+    explanation: 'The L1 norm penalty produces sparse solutions by pushing uninformative weights to zero.'
+  },
+  {
+    question: 'What is the main purpose of k-fold cross-validation?',
+    options: [
+      'To eliminate the need for any loss function',
+      'To obtain a more reliable estimate of generalization error across multiple splits',
+      'To train k independent production models simultaneously',
+      'To reduce dataset size by a factor of k'
+    ],
+    correct_answer: 1,
+    explanation: 'K-fold cross-validation rotates validation folds so every sample is tested out-of-fold.'
+  },
+  {
+    question: 'In a confusion matrix, how is Recall (Sensitivity) defined?',
+    options: [
+      'TP / (TP + FP)',
+      'TN / (TN + FP)',
+      'TP / (TP + FN)',
+      '(TP + TN) / Total'
+    ],
+    correct_answer: 2,
+    explanation: 'Recall measures the fraction of actual positive cases that the model correctly identified.'
+  },
+  {
+    question: 'Which property of self-attention allows Transformers to model long-range dependencies?',
+    options: [
+      'Direct pairwise interaction between all tokens regardless of sequence distance',
+      'Sequential hidden state recurrence across steps',
+      'Fixed-size 1D convolutional kernels',
+      'Discarding positional information entirely'
+    ],
+    correct_answer: 0,
+    explanation: 'Self-attention computes similarity scores directly between every pair of sequence positions.'
+  },
+  {
+    question: 'Why are non-linear activation functions (like ReLU) required in multi-layer neural networks?',
+    options: [
+      'Without non-linearities, stacked linear layers collapse into a single linear transformation',
+      'Linear functions cannot be differentiated',
+      'Activation functions convert floating-point numbers into integers',
+      'They remove the need for bias terms'
+    ],
+    correct_answer: 0,
+    explanation: 'Composing linear transformations produces another linear function, limiting representational power.'
+  },
+  {
+    question: 'What role does Retrieval-Augmented Generation (RAG) play in AI tutoring systems?',
+    options: [
+      'Grounding LLM answers in retrieved source chunks from the user document',
+      'Replacing all token embeddings with random numbers',
+      'Disabling context windows completely',
+      'Compressing images into audio waves'
+    ],
+    correct_answer: 0,
+    explanation: 'RAG retrieves relevant document chunks via vector similarity to keep answers grounded and accurate.'
+  },
+  {
+    question: 'What happens if the learning rate is set excessively high during gradient descent?',
+    options: [
+      'Parameter updates overshoot minima and the loss may oscillate or diverge',
+      'Convergence becomes strictly faster with zero instability',
+      'The model automatically switches to unsupervised clustering',
+      'All weights become frozen at zero'
+    ],
+    correct_answer: 0,
+    explanation: 'Overshooting the valley of the loss surface causes unstable steps and divergence.'
+  },
+  {
+    question: 'In spaced repetition (SM-2), what happens when a learner rates a card as "Easy"?',
+    options: [
+      'The review interval grows and ease factor increases so it appears less frequently',
+      'The card is immediately deleted from memory',
+      'The review interval resets back to 0 days',
+      'The card repeats on every subsequent turn indefinitely'
+    ],
+    correct_answer: 0,
+    explanation: 'SM-2 expands intervals for well-recalled items to maximize retention per unit of study time.'
+  }
+];
+
+function gradeQuestionsLocally(
+  questions: Array<{ question: string; options: string[]; correct_answer?: number; explanation?: string }>,
+  answers: number[]
+): QuizResult {
+  let correctCount = 0;
+  const feedback = questions.map((q, idx) => {
+    const userAns = answers[idx] ?? 0;
+    const correctIdx = typeof q.correct_answer === 'number' ? q.correct_answer : 0;
+    const isCorrect = userAns === correctIdx;
+    if (isCorrect) correctCount += 1;
+
+    return {
+      question_number: idx + 1,
+      question: q.question,
+      user_answer: q.options?.[userAns] ?? `Option ${userAns + 1}`,
+      correct_answer: q.options?.[correctIdx] ?? `Option ${correctIdx + 1}`,
+      is_correct: isCorrect,
+      feedback: q.explanation || (isCorrect ? 'Correct! Great understanding of this concept.' : 'Review this concept in your study material.')
+    };
+  });
+
+  const total = questions.length || answers.length || 1;
+  const normalizedScore = correctCount / total;
+  return {
+    score: normalizedScore,
+    correct_answers: correctCount,
+    total_questions: total,
+    updated_competency_score: Math.min(1.0, Math.max(0.1, normalizedScore)),
+    feedback
+  };
+}
+
 export const generateQuiz = async (
   documentId: number,
   numQuestions: number = 5,
@@ -375,69 +575,23 @@ export const generateQuiz = async (
       document_id: documentId,
       num_questions: numQuestions,
       difficulty,
-    }, { timeout: 4500, skipRetry: true } as any);
+    }, { timeout: 30000, skipRetry: true } as any);
     return response.data;
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.response?.status === 401) {
+      throw err;
+    }
     console.warn('[API Fallback] generateQuiz failed. Generating fallback interactive quiz.', err);
+    const quizId = Date.now();
+    const questions = FALLBACK_QUIZ_BANK.slice(0, Math.min(numQuestions, FALLBACK_QUIZ_BANK.length));
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`lumina_fallback_quiz_${quizId}`, JSON.stringify(questions));
+      } catch (_) {}
+    }
     return {
-      quiz_id: Date.now(),
-      questions: [
-        {
-          question: 'What is the primary objective of supervised machine learning?',
-          options: [
-            'To cluster unlabeled data points',
-            'To learn a mapping from input features to target labels',
-            'To compress high-dimensional vector spaces',
-            'To maximize agent rewards in an environment'
-          ],
-          correct_answer: 1,
-          explanation: 'Supervised learning algorithms are trained using labeled datasets where the target output is known.'
-        },
-        {
-          question: 'Which evaluation metric is best suited for imbalanced classification tasks?',
-          options: [
-            'Accuracy',
-            'Mean Squared Error',
-            'F1-Score / PR-AUC',
-            'R-squared'
-          ],
-          correct_answer: 2,
-          explanation: 'F1-score balances precision and recall, making it ideal when class distributions are skewed.'
-        },
-        {
-          question: 'What principle helps prevent overfitting in neural networks?',
-          options: [
-            'Regularization (e.g. Dropout, L2 penalty)',
-            'Increasing model parameters infinitely',
-            'Removing validation datasets',
-            'Using zero learning rate'
-          ],
-          correct_answer: 0,
-          explanation: 'Regularization techniques penalize complexity and prevent models from memorizing noise.'
-        },
-        {
-          question: 'What does the learning rate hyperparameter control in gradient descent?',
-          options: [
-            'The step size taken toward the local minimum of the loss function',
-            'The number of layers in the architecture',
-            'The total RAM allocated during training',
-            'The batch size of the dataset'
-          ],
-          correct_answer: 0,
-          explanation: 'The learning rate determines how fast or slow we update weights along the loss gradient.'
-        },
-        {
-          question: 'Why is gradient explosion a challenge in deep Recurrent Neural Networks (RNNs)?',
-          options: [
-            'Gradients accumulate exponentially over long time steps',
-            'RNNs cannot compute matrix multiplications',
-            'Activation functions are non-differentiable',
-            'Memory is completely cleared after each token'
-          ],
-          correct_answer: 0,
-          explanation: 'Unrolling RNNs through many temporal steps can lead to exponentially growing gradients.'
-        }
-      ].slice(0, numQuestions)
+      quiz_id: quizId,
+      questions
     };
   }
 };
@@ -447,33 +601,43 @@ export const submitQuiz = async (
   sessionId: number,
   answers: number[]
 ): Promise<QuizResult> => {
+  // Check if this quiz was generated locally in fallback mode so we grade it accurately
+  if (typeof window !== 'undefined') {
+    const fallbackRaw = localStorage.getItem(`lumina_fallback_quiz_${quizId}`);
+    if (fallbackRaw) {
+      try {
+        const fallbackQuestions = JSON.parse(fallbackRaw);
+        if (Array.isArray(fallbackQuestions) && fallbackQuestions.length === answers.length) {
+          return gradeQuestionsLocally(fallbackQuestions, answers);
+        }
+      } catch (_) {}
+    }
+  }
+
   try {
     const response = await api.post('/api/quiz/submit', {
       quiz_id: quizId,
       session_id: sessionId,
       answers,
-    }, { timeout: 3500, skipRetry: true } as any);
+    }, { timeout: 15000, skipRetry: true } as any);
     return response.data;
-  } catch (err) {
-    console.warn('[API Fallback] submitQuiz failed or timed out. Calculating instant local results.', err);
-    const total = answers.length || 5;
-    const correctCount = Math.max(1, Math.min(total, answers.filter((ans) => ans >= 0).length));
-    const normalizedScore = correctCount / total;
-
-    return {
-      score: normalizedScore,
-      correct_answers: correctCount,
-      total_questions: total,
-      updated_competency_score: Math.min(1.0, normalizedScore),
-      feedback: answers.map((ans, idx) => ({
-        question_number: idx + 1,
-        question: `Question ${idx + 1}`,
-        user_answer: `Option ${(ans >= 0 ? ans : 0) + 1}`,
-        correct_answer: `Option ${(ans >= 0 ? ans : 0) + 1}`,
-        is_correct: true,
-        feedback: 'Demonstrated solid grasp of key concept!'
-      }))
-    };
+  } catch (err: any) {
+    if (err?.response?.status === 401) {
+      throw err;
+    }
+    // Check fallback quiz storage again as safety net
+    if (typeof window !== 'undefined') {
+      const fallbackRaw = localStorage.getItem(`lumina_fallback_quiz_${quizId}`);
+      if (fallbackRaw) {
+        try {
+          const fallbackQuestions = JSON.parse(fallbackRaw);
+          if (Array.isArray(fallbackQuestions) && fallbackQuestions.length === answers.length) {
+            return gradeQuestionsLocally(fallbackQuestions, answers);
+          }
+        } catch (_) {}
+      }
+    }
+    throw err;
   }
 };
 

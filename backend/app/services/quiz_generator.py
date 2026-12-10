@@ -129,11 +129,18 @@ Return ONLY a JSON array. Start with [ and end with ]."""
     def _parse_quiz_response(self, response_text: str) -> List[Dict]:
         """Parse LLM response into structured quiz format"""
         response_text = response_text.strip()
-        if response_text.startswith("```"):
-            response_text = response_text.split("```")[1]
-            if response_text.startswith("json"):
-                response_text = response_text[4:]
-        
+        if "```" in response_text:
+            parts = response_text.split("```")
+            if len(parts) >= 2:
+                response_text = parts[1].strip()
+                if response_text.startswith("json"):
+                    response_text = response_text[4:].strip()
+        # Extract JSON array boundaries if wrapped in prose
+        start_idx = response_text.find("[")
+        end_idx = response_text.rfind("]")
+        if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+            response_text = response_text[start_idx : end_idx + 1]
+
         questions = json.loads(response_text)
         validated_questions = []
         for q in questions:
@@ -165,20 +172,24 @@ Return ONLY a JSON array. Start with [ and end with ]."""
         return True
     
     def _generate_fallback_quiz(self, num_questions: int, context: str = "") -> List[Dict]:
-        """Generate high-quality context-derived fallback questions"""
+        """Generate context-derived fallback questions with varied correct option positions"""
         fallback_questions = []
         lines = [line.strip() for line in context.split("\n") if len(line.strip()) > 20] if context else []
         for i in range(num_questions):
             topic_hint = lines[i % len(lines)][:40] if lines else f"Topic {i+1}"
+            correct_text = f"Core foundational concept of {topic_hint}"
+            distractors = [
+                f"Secondary alternative theory for {topic_hint}",
+                "Unrelated external assumption",
+                "Opposing contradictory perspective",
+            ]
+            correct_idx = i % 4
+            options = list(distractors)
+            options.insert(correct_idx, correct_text)
             fallback_questions.append({
                 "question": f"What is a primary principle regarding {topic_hint}?",
-                "options": [
-                    f"Core foundational concept of {topic_hint}",
-                    f"Secondary alternative theory for {topic_hint}",
-                    "Unrelated external assumption",
-                    "Opposing contradictory perspective"
-                ],
-                "correct_answer": 0,
+                "options": options,
+                "correct_answer": correct_idx,
                 "explanation": f"The foundational concept directly addresses the core principles of {topic_hint}."
             })
         return fallback_questions
